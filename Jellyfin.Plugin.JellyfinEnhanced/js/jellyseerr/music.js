@@ -652,7 +652,31 @@
     function handleNativeSearchInput(event) {
         const query = (event.target.value || '').trim();
         clearTimeout(searchRowDebounce);
+        if (!query) {
+            runSearchRow(query);
+            return;
+        }
+        // "Only search Seerr on Enter": mirrors jellyseerr.js's own gating
+        // for the movies/shows row. This row just waits, keeping whatever
+        // it last showed, until Enter (or the search icon) commits the
+        // query via commitSearchRow() below.
+        if (JE.pluginConfig?.JellyseerrSearchOnEnterOnly === true) return;
         searchRowDebounce = setTimeout(() => runSearchRow(query), 400);
+    }
+
+    /**
+     * Runs the row's search immediately, bypassing the debounce -- the
+     * Enter/search-icon counterpart to handleNativeSearchInput's debounced
+     * typing path. Only the Enter-only setting calls this; the normal path
+     * commits via the debounce timer instead.
+     * @param {HTMLInputElement} input
+     */
+    function commitSearchRow(input) {
+        if (JE.pluginConfig?.JellyseerrSearchOnEnterOnly !== true) return;
+        clearTimeout(searchRowDebounce);
+        const query = (input.value || '').trim();
+        if (!query) return;
+        runSearchRow(query);
     }
 
     function attachNativeSearchListener() {
@@ -660,6 +684,13 @@
         if (!input || input.dataset.jeMusicAttached) return;
         input.dataset.jeMusicAttached = 'true';
         input.addEventListener('input', handleNativeSearchInput);
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') commitSearchRow(input);
+        });
+        // jellyseerr.js's own submit listener on this same form already
+        // calls preventDefault(); this one only needs to commit our row,
+        // not repeat that.
+        input.closest('form')?.addEventListener('submit', () => commitSearchRow(input));
         if (input.value.trim()) runSearchRow(input.value.trim());
     }
 
