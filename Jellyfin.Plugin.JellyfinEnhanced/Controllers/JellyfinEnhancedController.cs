@@ -1736,6 +1736,28 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Controllers
             return ProxyJellyseerrRequest($"/api/v1/music/search?query={Uri.EscapeDataString(query)}{fullSuffix}", HttpMethod.Get);
         }
 
+        // Resolves a plain artist name (not a search query) to a MusicBrainz
+        // id. JellyseerrMusicSearch's full=1 results can include "pending"
+        // song matches -- found via Deezer, not yet tied to a MusicBrainz id
+        // -- that the client resolves through here lazily, only once someone
+        // actually clicks into or requests that specific card.
+        [HttpGet("jellyseerr/music/resolve")]
+        [Authorize]
+        public Task<IActionResult> JellyseerrMusicResolve([FromQuery] string? name)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                return Task.FromResult<IActionResult>(BadRequest(new
+                {
+                    error = true,
+                    code = "missing_name",
+                    message = "A name to resolve is required."
+                }));
+            }
+
+            return ProxyJellyseerrRequest($"/api/v1/music/resolve?name={Uri.EscapeDataString(name)}", HttpMethod.Get);
+        }
+
         [HttpGet("jellyseerr/music/artist/{mbid}")]
         [Authorize]
         public Task<IActionResult> JellyseerrMusicArtist(string mbid)

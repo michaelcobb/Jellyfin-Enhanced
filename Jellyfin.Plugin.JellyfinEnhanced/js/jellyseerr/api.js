@@ -352,6 +352,24 @@
     };
 
     /**
+     * Resolves a plain artist name (not a search query) to a MusicBrainz id.
+     * For a "pending" music-search result (see music.js's resolveArtistIfNeeded) --
+     * a song match found via Deezer whose artist wasn't already known from
+     * the artist-name search -- called once, lazily, only when that
+     * specific card is actually clicked into or requested.
+     * @param {string} name
+     * @returns {Promise<{mbid: string, name: string}|null>}
+     */
+    api.resolveMusicArtist = async function(name) {
+        try {
+            return await get(`/music/resolve?name=${encodeURIComponent(name)}`);
+        } catch (error) {
+            console.error('%s Failed to resolve artist name "%s":', logPrefix, name, error);
+            return null;
+        }
+    };
+
+    /**
      * Requests an artist: Seerr looks it up in Lidarr by MusicBrainz id and
      * adds/monitors it there. Throws on failure -- callers should catch and
      * surface a toast, same as the rest of this module's post() calls.

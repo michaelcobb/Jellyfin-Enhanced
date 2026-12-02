@@ -66,12 +66,17 @@
      * classes/icons from jellyseerr's ui-icons.js/ui-styles.js). Used both
      * in the artist detail modal and directly on search-row cards, so the
      * two surfaces behave identically instead of duplicating this logic.
-     * @param {string} mbid
+     * @param {string|function(): Promise<string|null>} mbidOrResolver - A
+     *   known MusicBrainz id, or (for a search-row card whose match is
+     *   still "pending" -- see resolveArtistIfNeeded) a function that
+     *   resolves one on first use. Resolved at most once; the result is
+     *   reused for every click after.
      * @param {{alreadyAdded?: boolean}} [opts]
      * @returns {HTMLButtonElement}
      */
-    function buildRequestButton(mbid, { alreadyAdded = false } = {}) {
+    function buildRequestButton(mbidOrResolver, { alreadyAdded = false } = {}) {
         const icons = JE.jellyseerrUI?.icons || {};
+        let mbid = typeof mbidOrResolver === 'function' ? null : mbidOrResolver;
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = `jellyseerr-request-button ${alreadyAdded ? 'jellyseerr-button-pending' : 'jellyseerr-button-request'}`;
@@ -86,6 +91,14 @@
             btn.disabled = true;
             btn.innerHTML = `<span>${t('music_requesting', 'Requesting…')}</span><span class="jellyseerr-button-spinner"></span>`;
             try {
+                if (!mbid) {
+                    mbid = await mbidOrResolver();
+                    if (!mbid) {
+                        btn.disabled = false;
+                        btn.innerHTML = `${icons.request || ''}<span>${t('music_request_button', 'Request')}</span>`;
+                        return;
+                    }
+                }
                 await JE.jellyseerrAPI.requestArtist(mbid);
                 btn.classList.remove('jellyseerr-button-request');
                 btn.classList.add('jellyseerr-button-pending');
@@ -422,6 +435,30 @@
     const musicCardStates = new Map();
     const boundMusicContainers = new WeakSet();
 
+    // A search-row card's match can be "pending" (see music.ts's /search
+    // route): found via Deezer, not yet tied to a MusicBrainz id. Resolves
+    // one the first time this specific card is actually interacted with --
+    // never for the row as a whole -- and remembers it on state.artist so a
+    // second click/Request on the same card doesn't resolve twice. Returns
+    // null (after a toast) if MusicBrainz genuinely has nothing under that
+    // name, same "can't request this" outcome a normal search miss gets.
+    async function resolveArtistIfNeeded(state) {
+        if (!state.artist.pendingResolve) return state.artist.mbid;
+        const resolved = await JE.jellyseerrAPI.resolveMusicArtist(state.artist.resolveName);
+        if (!resolved?.mbid) {
+            JE.toast?.(t('music_no_results', 'Could not load this artist.'), 3000);
+            return null;
+        }
+        state.artist.mbid = resolved.mbid;
+        state.artist.pendingResolve = false;
+        return resolved.mbid;
+    }
+
+    async function openArtistModalForState(state) {
+        const mbid = await resolveArtistIfNeeded(state);
+        if (mbid) openArtistModal(mbid);
+    }
+
     function createCardOverview(state) {
         const overview = document.createElement('div');
         overview.className = 'jellyseerr-overview';
@@ -429,7 +466,9 @@
         overview.innerHTML = `<div class="content">${JE.escapeHtml([state.artist.type, state.artist.country].filter(Boolean).join(' · ') || t('music_card_overview', 'Discovered via MusicBrainz'))}</div>`;
         state.overview = overview;
         state.cardScalable.appendChild(overview);
-        state.button = buildRequestButton(state.artist.mbid);
+        state.button = buildRequestButton(
+            state.artist.pendingResolve ? () => resolveArtistIfNeeded(state) : state.artist.mbid
+        );
         overview.appendChild(state.button);
     }
 
@@ -471,13 +510,13 @@
             // overview area opens the detail modal.
             e.preventDefault();
             e.stopPropagation();
-            openArtistModal(state.artist.mbid);
+            openArtistModalForState(state);
             return;
         }
         if (target.closest('.jellyseerr-more-info-link')) {
             e.preventDefault();
             e.stopPropagation();
-            openArtistModal(state.artist.mbid);
+            openArtistModalForState(state);
             return;
         }
         if (target.closest('.jellyseerr-poster-image') === state.imageContainer) {
@@ -487,7 +526,7 @@
             e.preventDefault();
             e.stopPropagation();
             if (!state.overview) createCardOverview(state);
-            openArtistModal(state.artist.mbid);
+            openArtistModalForState(state);
         }
     }
 
@@ -543,7 +582,9 @@
     function buildSearchRowCard(artist) {
         const card = document.createElement('div');
         card.className = 'card overflowPortraitCard card-hoverable card-withuserdata jellyseerr-card';
-        card.setAttribute('data-mbid', artist.mbid);
+        // mbid is null for a still-"pending" match (see resolveArtistIfNeeded)
+        // -- this attribute is informational only, nothing reads it back.
+        card.setAttribute('data-mbid', artist.mbid || 'pending');
         const posterUrl = isSafeArtistImageUrl(artist.imageUrl) ? artist.imageUrl : noPosterUrl();
         // Same meta row shape ui-cards.js's getCardTemplate uses for movie/show
         // cards (Seerr icon + year) rather than our own type/country line, so
