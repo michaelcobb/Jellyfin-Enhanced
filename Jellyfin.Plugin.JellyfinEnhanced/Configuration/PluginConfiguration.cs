@@ -254,6 +254,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Configuration
             // Seerr Search Settings
             JellyseerrEnabled = false;
             JellyseerrShowSearchResults = true;
+            JellyseerrSearchOnEnterOnly = false;
             JellyseerrShowReportButton = false;
             JellyseerrShowIssueIndicator = false;
             JellyseerrEnable4KRequests = false;
@@ -1047,6 +1048,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Configuration
         // Seerr Search Settings
         public bool JellyseerrEnabled { get; set; }
         public bool JellyseerrShowSearchResults { get; set; }
+        public bool JellyseerrSearchOnEnterOnly { get; set; } = false;
         public bool JellyseerrSearchExcludeLibraryItems { get; set; } = false;
         public bool JellyseerrShowReportButton { get; set; }
         public bool JellyseerrShowIssueIndicator { get; set; }

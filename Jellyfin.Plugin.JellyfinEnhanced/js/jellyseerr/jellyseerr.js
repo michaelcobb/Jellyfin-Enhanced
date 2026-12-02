@@ -825,6 +825,43 @@
          * Sets up DOM observation for search page changes.
          */
         function initializePageObserver() {
+            /**
+             * Runs the actual Seerr search for the box's current value. Shared by the
+             * debounced as-you-type path and the Enter-only path below, so both commit
+             * a query the same way.
+             * @param {HTMLInputElement} searchInput
+             */
+            const runSearch = (searchInput) => {
+                if (!isJellyseerrActive) {
+                    dropPendingRender();
+                    forgetCollections();
+                    clearInjectedSearchResults();
+                    return;
+                }
+                const latestQuery = searchInput.value;
+                // Already processed and its row is on the page or on its
+                // way (held results render once the box is quiet). One
+                // whose search was aborted as the viewer typed past it,
+                // and which they then typed back to, is searched again.
+                // A row kept this way finishes the collection lookups
+                // it skipped while the box was off its query.
+                if (latestQuery === lastProcessedQuery && !isRowMissing(latestQuery)) {
+                    resumeCollections();
+                    return;
+                }
+
+                if (isJellyseerrOnlyMode) {
+                    isJellyseerrOnlyMode = false;
+                    hiddenSections = [];
+                    jellyseerrOriginalPosition = null;
+                    updateJellyseerrIcon(isJellyseerrActive, jellyseerrUserFound, false, toggleJellyseerrOnlyMode);
+                }
+                lastProcessedQuery = latestQuery;
+                resetSearchPagination();
+                clearInjectedSearchResults();
+                fetchAndRenderResults(latestQuery);
+            };
+
             const handleSearch = () => {
                 const searchInput = document.querySelector('#searchPage #searchTextInput');
                 const isSearchPage = searchInput !== null;
@@ -840,36 +877,10 @@
 
                 if (isSearchPage && currentQuery?.trim()) {
                     clearTimeout(debounceTimeout);
-                    debounceTimeout = setTimeout(() => {
-                        if (!isJellyseerrActive) {
-                            dropPendingRender();
-                            forgetCollections();
-                            clearInjectedSearchResults();
-                            return;
-                        }
-                        const latestQuery = searchInput.value;
-                        // Already processed and its row is on the page or on its
-                        // way (held results render once the box is quiet). One
-                        // whose search was aborted as the viewer typed past it,
-                        // and which they then typed back to, is searched again.
-                        // A row kept this way finishes the collection lookups
-                        // it skipped while the box was off its query.
-                        if (latestQuery === lastProcessedQuery && !isRowMissing(latestQuery)) {
-                            resumeCollections();
-                            return;
-                        }
-
-                        if (isJellyseerrOnlyMode) {
-                            isJellyseerrOnlyMode = false;
-                            hiddenSections = [];
-                            jellyseerrOriginalPosition = null;
-                            updateJellyseerrIcon(isJellyseerrActive, jellyseerrUserFound, false, toggleJellyseerrOnlyMode);
-                        }
-                        lastProcessedQuery = latestQuery;
-                        resetSearchPagination();
-                        clearInjectedSearchResults();
-                        fetchAndRenderResults(latestQuery);
-                    }, SEARCH_DEBOUNCE_MS);
+                    // "Only search Seerr on Enter": the row just waits, keeping whatever it
+                    // last showed, until Enter (or the search icon) commits the query below.
+                    if (JE.pluginConfig?.JellyseerrSearchOnEnterOnly === true) return;
+                    debounceTimeout = setTimeout(() => runSearch(searchInput), SEARCH_DEBOUNCE_MS);
                 } else {
                     clearTimeout(debounceTimeout);
                     dropPendingRender();
@@ -879,6 +890,20 @@
                     resetSearchPagination();
                     clearInjectedSearchResults();
                 }
+            };
+
+            /**
+             * Commits the box's current query right away (Enter, or the search icon),
+             * bypassing the debounce. Only matters in Enter-only mode: otherwise the
+             * debounced `input` handler above already keeps the row current.
+             * @param {HTMLInputElement} searchInput
+             */
+            const commitSearch = (searchInput) => {
+                if (JE.pluginConfig?.JellyseerrSearchOnEnterOnly !== true) return;
+                clearTimeout(debounceTimeout);
+                noteTyping();
+                if (!searchInput.value.trim()) return;
+                runSearch(searchInput);
             };
 
             /**
@@ -894,6 +919,16 @@
                 if (searchInput && !searchInput.dataset.jellyseerrListener) {
                     console.debug(`${logPrefix} Search input found, attaching listener.`);
                     searchInput.addEventListener('input', handleSearch);
+                    searchInput.addEventListener('keydown', (e) => {
+                        if (e.key === 'Enter') commitSearch(searchInput);
+                    });
+                    // Jellyfin's search page has no separate "go" button of its own; a
+                    // theme or a touch keyboard's search key can still submit the
+                    // surrounding form, so this catches that path too.
+                    searchInput.closest('form')?.addEventListener('submit', (e) => {
+                        e.preventDefault();
+                        commitSearch(searchInput);
+                    });
                     searchInput.dataset.jellyseerrListener = 'true';
 
                     // Add a click listener for the alphabet picker
