@@ -30,7 +30,13 @@
             maxDelayMs: 5000,
             jitterFactor: 0.3,
             retryableStatuses: [408, 429, 500, 502, 503, 504],
-            timeoutBudgetMs: 15000
+            timeoutBudgetMs: 15000,
+            // Bounds a single fetch() call. Without this, a stalled connection (accepted
+            // but never answered) leaves `await fetch()` pending forever: the time-budget
+            // check above only runs between attempts, so it never gets a turn, and any
+            // `finally` waiting on this promise (e.g. a discovery row's busy/spinner state)
+            // never runs either. This turns that into a retryable timeout instead.
+            attemptTimeoutMs: 12000
         },
         cache: {
             ttlMs: 30 * 60 * 1000, // 30 minutes - discovery data rarely changes
@@ -206,8 +212,20 @@
                 throw abortError;
             }
 
+            // Per-attempt timeout: a stalled connection aborts on its own after
+            // attemptTimeoutMs, instead of leaving this fetch pending forever. Chained to
+            // the caller's own signal so an explicit cancel still works exactly as before.
+            const attemptController = new AbortController();
+            const onCallerAbort = () => attemptController.abort();
+            if (options.signal) {
+                if (options.signal.aborted) attemptController.abort();
+                else options.signal.addEventListener('abort', onCallerAbort, { once: true });
+            }
+            const attemptTimeoutMs = retryConfig.attemptTimeoutMs || 12000;
+            const timeoutId = setTimeout(() => attemptController.abort(), attemptTimeoutMs);
+
             try {
-                const response = await fetch(url, options);
+                const response = await fetch(url, { ...options, signal: attemptController.signal });
 
                 if (response.ok) {
                     if (metrics.enabled) {
@@ -246,6 +264,17 @@
                     throw lastError;
                 }
             } catch (error) {
+                // Our own per-attempt timeout fired (the caller never asked to cancel):
+                // treat it as a retryable network failure instead of a real AbortError,
+                // so the loop's own abort checks above don't stop retrying.
+                if (/** @type {any} */ (error).name === 'AbortError'
+                    && attemptController.signal.aborted
+                    && !options.signal?.aborted) {
+                    const timeoutError = new Error(`Request timed out after ${attemptTimeoutMs}ms`);
+                    timeoutError.name = 'TimeoutError';
+                    error = timeoutError;
+                }
+
                 lastError = error;
 
                 // Don't retry abort errors
@@ -257,6 +286,9 @@
                 if (!isRetryable(error, lastStatus)) {
                     throw error;
                 }
+            } finally {
+                clearTimeout(timeoutId);
+                if (options.signal) options.signal.removeEventListener('abort', onCallerAbort);
             }
 
             // Wait before retry (except on last attempt)
