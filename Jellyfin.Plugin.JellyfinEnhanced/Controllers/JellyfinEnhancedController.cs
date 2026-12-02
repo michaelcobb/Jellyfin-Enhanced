@@ -1707,7 +1707,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Controllers
         // movie/tv MediaType and have no music equivalent to hang onto.
         [HttpGet("jellyseerr/music/search")]
         [Authorize]
-        public Task<IActionResult> JellyseerrMusicSearch([FromQuery] string? query)
+        public Task<IActionResult> JellyseerrMusicSearch([FromQuery] string? query, [FromQuery] string? full)
         {
             if (string.IsNullOrWhiteSpace(query))
             {
@@ -1725,7 +1725,15 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Controllers
                 query = query.Substring(0, cut);
             }
 
-            return ProxyJellyseerrRequest($"/api/v1/music/search?query={Uri.EscapeDataString(query)}", HttpMethod.Get);
+            // Also matches albums/songs (not just artist names) server-side --
+            // only for a deliberate, one-off search (Enter/refresh), never the
+            // live per-keystroke path. See music.js's commitSearchRow and
+            // music.ts's /search route for why that split matters: the full
+            // fan-out at per-keystroke volume previously drove MusicBrainz
+            // into sustained rate limiting.
+            var fullSuffix = full == "1" ? "&full=1" : string.Empty;
+
+            return ProxyJellyseerrRequest($"/api/v1/music/search?query={Uri.EscapeDataString(query)}{fullSuffix}", HttpMethod.Get);
         }
 
         [HttpGet("jellyseerr/music/artist/{mbid}")]

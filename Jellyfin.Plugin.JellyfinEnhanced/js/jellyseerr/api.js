@@ -314,14 +314,22 @@
     };
 
     /**
-     * Searches MusicBrainz (via the Seerr music patch) for artists.
+     * Searches MusicBrainz (via the Seerr music patch) for artists -- or,
+     * with options.full, also for albums/songs whose artist isn't an exact
+     * name match (an album titled "Homecoming" would otherwise never surface
+     * from an artist-name-only search). full is for a deliberate, one-off
+     * search action (Enter / the search icon), not every keystroke: it fans
+     * out to two more MusicBrainz endpoints server-side, which MusicBrainz's
+     * own rate limiting does not tolerate well at the volume a live,
+     * per-keystroke search would drive (see music.ts's /search route).
      * @param {string} query
-     * @param {object} [options] - Optional settings (signal, skipCache).
-     * @returns {Promise<{results: Array<{mbid:string,name:string,type?:string,disambiguation?:string,country?:string,imageUrl?:string,beginYear?:string}>}>}
+     * @param {object} [options] - Optional settings (signal, skipCache, full).
+     * @returns {Promise<{results: Array<{mbid:string,name:string,type?:string,disambiguation?:string,country?:string,imageUrl?:string,beginYear?:string,matchType?:string,matchTitle?:string}>}>}
      */
     api.musicSearch = async function(query, options = {}) {
         try {
-            return await get(`/music/search?query=${encodeURIComponent(query)}`, options);
+            const fullParam = options.full ? '&full=1' : '';
+            return await get(`/music/search?query=${encodeURIComponent(query)}${fullParam}`, options);
         } catch (error) {
             if (error.name === 'AbortError') throw error;
             console.error('%s Music search failed for query "%s":', logPrefix, query, error);

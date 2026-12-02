@@ -552,7 +552,19 @@
         // rating slot here -- MusicBrainz only has a rating from a single-
         // artist lookup (never from search), so it's real only on the detail
         // modal; a row card can't show anything but a permanent placeholder.
-        const year = artist.beginYear || t('music_meta_na', 'N/A');
+        //
+        // The server's /search now matches against albums and songs too, not
+        // just artist names (see music.ts's mergeMusicSearchResults) -- an
+        // artist can show up here because one of their albums or songs
+        // matched, not their own name. When that's why this card is here,
+        // say so (e.g. "Album: Homecoming") instead of silently showing an
+        // artist whose name has nothing to do with what was typed.
+        const matchContext = artist.matchType === 'album'
+            ? `${t('music_match_album', 'Album')}: ${artist.matchTitle}`
+            : artist.matchType === 'song'
+                ? `${t('music_match_song', 'Song')}: ${artist.matchTitle}`
+                : null;
+        const year = matchContext || artist.beginYear || t('music_meta_na', 'N/A');
         card.innerHTML = `
             <div class="cardBox cardBox-bottompadded">
                 <div class="cardScalable">
@@ -628,7 +640,7 @@
         (resultsContainer || searchPage).appendChild(section);
     }
 
-    function runSearchRow(query, { skipCache = false } = {}) {
+    function runSearchRow(query, { skipCache = false, full = false } = {}) {
         if (searchRowAbort) searchRowAbort.abort();
 
         if (!query) {
@@ -639,7 +651,7 @@
         searchRowAbort = new AbortController();
         const { signal } = searchRowAbort;
 
-        JE.jellyseerrAPI.musicSearch(query, { signal, skipCache }).then((data) => {
+        JE.jellyseerrAPI.musicSearch(query, { signal, skipCache, full }).then((data) => {
             if (signal.aborted) return;
             renderSearchRowSection(data?.results || []);
         }).catch((error) => {
@@ -661,22 +673,30 @@
         // it last showed, until Enter (or the search icon) commits the
         // query via commitSearchRow() below.
         if (JE.pluginConfig?.JellyseerrSearchOnEnterOnly === true) return;
+        // Deliberately artist-only (full: false, the default): this fires on
+        // every keystroke, and MusicBrainz's own search-server throttling
+        // does not hold up under the three-endpoint (artist/release-group/
+        // recording) fan-out at that volume -- confirmed by a live crash
+        // test of exactly that (repeated 503s across all three endpoints,
+        // even on a cold first search). Album/song matching only ever runs
+        // from a deliberate, one-off action -- see commitSearchRow below.
         searchRowDebounce = setTimeout(() => runSearchRow(query), 400);
     }
 
     /**
-     * Runs the row's search immediately, bypassing the debounce -- the
-     * Enter/search-icon counterpart to handleNativeSearchInput's debounced
-     * typing path. Only the Enter-only setting calls this; the normal path
-     * commits via the debounce timer instead.
+     * Runs the row's search immediately with album/song matching included
+     * (full: true) -- the Enter/search-icon/refresh counterpart to
+     * handleNativeSearchInput's debounced, artist-only typing path. Always
+     * runs on Enter, regardless of the "only search on Enter" setting: that
+     * setting controls whether typing auto-searches at all, not this row's
+     * one deliberate full search per commit.
      * @param {HTMLInputElement} input
      */
     function commitSearchRow(input) {
-        if (JE.pluginConfig?.JellyseerrSearchOnEnterOnly !== true) return;
         clearTimeout(searchRowDebounce);
         const query = (input.value || '').trim();
         if (!query) return;
-        runSearchRow(query);
+        runSearchRow(query, { full: true });
     }
 
     function attachNativeSearchListener() {
@@ -710,7 +730,9 @@
         document.addEventListener('je-music-manual-refresh', () => {
             const input = document.querySelector('#searchPage #searchTextInput');
             const query = (input?.value || '').trim();
-            if (query) runSearchRow(query, { skipCache: true });
+            // Also a deliberate one-off action, same as Enter -- see
+            // commitSearchRow's comment on why full search is gated to these.
+            if (query) runSearchRow(query, { skipCache: true, full: true });
         });
     }
 

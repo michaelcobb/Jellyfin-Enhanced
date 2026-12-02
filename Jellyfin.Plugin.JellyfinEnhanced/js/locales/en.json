@@ -657,6 +657,8 @@
     "music_card_overview": "Discovered via MusicBrainz",
     "music_card_badge": "Music",
     "music_meta_na": "N/A",
+    "music_match_album": "Album",
+    "music_match_song": "Song",
     "music_refresh_button": "Refresh",
     "music_close_button": "Close",
     "music_discography": "Discography",
