@@ -611,13 +611,17 @@
         scroller.appendChild(itemsContainer);
         section.appendChild(scroller);
 
-        // Good-enough placement: right after the movies/shows "Discover on
-        // Seerr" section when it's there, otherwise at the end of the
-        // results. Fighting Jellyfin's own React re-renders for exact
-        // ordering against its native People/Studios rows isn't worth it.
-        const jellyseerrSection = searchPage.querySelector('.jellyseerr-section');
-        if (jellyseerrSection) {
-            jellyseerrSection.after(section);
+        // Mount inside the movies/shows "Discover on Seerr" section's own
+        // slot when it's there, so this row moves as part of that section
+        // rather than needing its own position kept in sync with it (that
+        // section is the one ui-results.js's positionSection() repositions
+        // relative to Jellyfin's no-results message / native sections;
+        // nesting here means this row is carried along for free). Otherwise
+        // -- no movies/shows section on the page at all -- fall back to
+        // placing it directly, same as before.
+        const musicSlot = searchPage.querySelector('.jellyseerr-section .je-music-slot');
+        if (musicSlot) {
+            musicSlot.appendChild(section);
             return;
         }
         const resultsContainer = searchPage.querySelector('.searchResults, [class*="searchResults"], .padded-top.padded-bottom-page');

@@ -215,9 +215,23 @@
             pendingRepositionTimeout = null;
         }
 
+        // Carry the music row (if one is currently rendered) over to the new
+        // section instead of letting it get thrown away with the old one --
+        // it belongs to a separate, independently-debounced fetch (music.js)
+        // that isn't re-running just because this one did. This only moves
+        // an already-rendered node once, synchronously, in the same pass
+        // that builds and inserts the new section -- not a reactive move
+        // from a mutation observer -- so there's nothing here for React's
+        // own reconciliation of the page to collide with.
+        const existingMusicSection = searchPage.querySelector('.je-music-search-section');
+
         searchPage.querySelectorAll('.jellyseerr-section').forEach(section => section.remove());
 
         const sectionToInject = createJellyseerrSection(results, isJellyseerrOnlyMode, isJellyseerrActive, jellyseerrUserFound);
+
+        if (existingMusicSection) {
+            sectionToInject.querySelector('.je-music-slot')?.appendChild(existingMusicSection);
+        }
 
         const primaryCardTypes = ['movie', 'series'];
 
@@ -427,6 +441,19 @@
 
         scrollerContainer.appendChild(itemsContainer);
         section.appendChild(scrollerContainer);
+
+        // Mount point for the music row (music.js), kept as a child of this
+        // section rather than a positioned sibling of its own. This section
+        // is the one thing positionSection() below moves relative to the
+        // no-results message / primary sections; nesting the music row
+        // inside it means that single move carries the music row along for
+        // free, with no second DOM move of our own to make -- and so no
+        // extra churn for React's reconciliation of the surrounding page to
+        // fight with (see positionSection()'s own notes on that).
+        const musicSlot = document.createElement('div');
+        musicSlot.className = 'je-music-slot';
+        section.appendChild(musicSlot);
+
         return section;
     }
 
