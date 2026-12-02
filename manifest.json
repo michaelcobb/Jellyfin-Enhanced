@@ -11,6 +11,14 @@
       {
         "changelog": "Custom build with music discovery added to the Seerr integration: artist search, a detail modal, and one-click Lidarr requesting.",
         "targetAbi": "12.0.0.0",
+        "version": "12.16.0.117",
+        "sourceUrl": "https://github.com/michaelcobb/Jellyfin-Enhanced-test/releases/download/music-discovery-12.16.0.117/Jellyfin.Plugin.JellyfinEnhanced_music-discovery.zip",
+        "checksum": "1CD6775EDAE6AD3E5EBD1C8E5743B1AE",
+        "timestamp": "2026-12-02T20:10:23"
+      },
+      {
+        "changelog": "Custom build with music discovery added to the Seerr integration: artist search, a detail modal, and one-click Lidarr requesting.",
+        "targetAbi": "12.0.0.0",
         "version": "12.16.0.116",
         "sourceUrl": "https://github.com/michaelcobb/Jellyfin-Enhanced-test/releases/download/music-discovery-12.16.0.116/Jellyfin.Plugin.JellyfinEnhanced_music-discovery.zip",
         "checksum": "20C1EDB0ECE3A54F368D1CCD4BD9F17D",
