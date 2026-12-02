@@ -4289,6 +4289,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Controllers
                 // Seerr Search Settings
                 config.JellyseerrEnabled,
                 config.JellyseerrShowSearchResults,
+                config.JellyseerrSearchOnEnterOnly,
                 config.JellyseerrSearchExcludeLibraryItems,
                 config.JellyseerrShowReportButton,
                 config.JellyseerrShowIssueIndicator,
