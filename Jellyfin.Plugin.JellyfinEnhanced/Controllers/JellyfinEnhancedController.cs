@@ -1758,6 +1758,30 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Controllers
             return ProxyJellyseerrRequest($"/api/v1/music/resolve?name={Uri.EscapeDataString(name)}", HttpMethod.Get);
         }
 
+        // Resolves a plain album title (not a search query), credited to an
+        // already-known MusicBrainz artist, to a MusicBrainz release-group
+        // id. The album-level counterpart to JellyseerrMusicResolve above --
+        // used for a "pending" song match's album (see
+        // music.ts's /resolve-album route), lazily, only once someone
+        // actually clicks into or requests that specific card, and only
+        // after its artist id is itself known.
+        [HttpGet("jellyseerr/music/resolve-album")]
+        [Authorize]
+        public Task<IActionResult> JellyseerrMusicResolveAlbum([FromQuery] string? artistMbid, [FromQuery] string? title)
+        {
+            if (string.IsNullOrWhiteSpace(artistMbid) || string.IsNullOrWhiteSpace(title))
+            {
+                return Task.FromResult<IActionResult>(BadRequest(new
+                {
+                    error = true,
+                    code = "missing_params",
+                    message = "An artist MusicBrainz id and an album title are required."
+                }));
+            }
+
+            return ProxyJellyseerrRequest($"/api/v1/music/resolve-album?artistMbid={Uri.EscapeDataString(artistMbid)}&title={Uri.EscapeDataString(title)}", HttpMethod.Get);
+        }
+
         [HttpGet("jellyseerr/music/artist/{mbid}")]
         [Authorize]
         public Task<IActionResult> JellyseerrMusicArtist(string mbid)

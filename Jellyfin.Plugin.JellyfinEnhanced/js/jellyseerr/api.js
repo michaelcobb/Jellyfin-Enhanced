@@ -370,14 +370,38 @@
     };
 
     /**
-     * Requests an artist: Seerr looks it up in Lidarr by MusicBrainz id and
-     * adds/monitors it there. Throws on failure -- callers should catch and
-     * surface a toast, same as the rest of this module's post() calls.
+     * Resolves a plain album title (not a search query), credited to an
+     * already-known MusicBrainz artist, to a MusicBrainz release-group id.
+     * The album-level counterpart to resolveMusicArtist -- for a "pending"
+     * song match's album (see music.js's resolveAlbumIfNeeded), called
+     * once, lazily, only when that specific card is clicked into or
+     * requested, and only after its artist id is itself resolved.
+     * @param {string} artistMbid - MusicBrainz artist id.
+     * @param {string} title - Plain album title.
+     * @returns {Promise<{albumId: string, title: string}|null>}
+     */
+    api.resolveMusicAlbum = async function(artistMbid, title) {
+        try {
+            return await get(`/music/resolve-album?artistMbid=${encodeURIComponent(artistMbid)}&title=${encodeURIComponent(title)}`);
+        } catch (error) {
+            console.error('%s Failed to resolve album "%s" for artist "%s":', logPrefix, title, artistMbid, error);
+            return null;
+        }
+    };
+
+    /**
+     * Requests an artist (the whole discography) or, with albumId, just one
+     * album: Seerr looks the artist up in Lidarr by MusicBrainz id and
+     * adds/monitors either the whole artist or that one album there. Throws
+     * on failure -- callers should catch and surface a toast, same as the
+     * rest of this module's post() calls.
      * @param {string} mbid - MusicBrainz artist id.
+     * @param {string} [albumId] - MusicBrainz release-group id, to request
+     *   just that one album instead of the whole artist.
      * @returns {Promise<any>}
      */
-    api.requestArtist = async function(mbid) {
-        return post('/music/request', { mbid });
+    api.requestArtist = async function(mbid, albumId) {
+        return post('/music/request', albumId ? { mbid, albumId } : { mbid });
     };
 
     /**

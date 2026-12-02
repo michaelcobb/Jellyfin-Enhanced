@@ -64,26 +64,34 @@
      * A Request button wired to JE.jellyseerrAPI.requestArtist, styled and
      * animated exactly like the movie/show cards' request button (same
      * classes/icons from jellyseerr's ui-icons.js/ui-styles.js). Used both
-     * in the artist detail modal and directly on search-row cards, so the
-     * two surfaces behave identically instead of duplicating this logic.
-     * @param {string|function(): Promise<string|null>} mbidOrResolver - A
-     *   known MusicBrainz id, or (for a search-row card whose match is
-     *   still "pending" -- see resolveArtistIfNeeded) a function that
-     *   resolves one on first use. Resolved at most once; the result is
-     *   reused for every click after.
-     * @param {{alreadyAdded?: boolean}} [opts]
+     * in the artist detail modal (whole-artist requests) and directly on
+     * search-row cards (artist, album, or song matches -- see
+     * resolveCardRequest below), so all three surfaces behave identically
+     * instead of duplicating this logic.
+     * @param {function(): Promise<{mbid: string, albumId?: string}|null>} resolve -
+     *   Resolves the ids to request -- just an mbid for a whole-artist
+     *   request, or mbid + albumId to request a single album instead.
+     *   Already-known ids resolve instantly; a search-row card whose match
+     *   is still "pending" (see resolveArtistIfNeeded/resolveAlbumIfNeeded)
+     *   resolves lazily on first use. Called at most once; the result is
+     *   cached and reused for every click after.
+     * @param {{alreadyAdded?: boolean, label?: string}} [opts] - label
+     *   overrides the button's default "Request" text (e.g. "Request
+     *   Album" for an album or song match, which only ever requests the
+     *   whole album in Lidarr, not a single track).
      * @returns {HTMLButtonElement}
      */
-    function buildRequestButton(mbidOrResolver, { alreadyAdded = false } = {}) {
+    function buildRequestButton(resolve, { alreadyAdded = false, label } = {}) {
         const icons = JE.jellyseerrUI?.icons || {};
-        let mbid = typeof mbidOrResolver === 'function' ? null : mbidOrResolver;
+        const requestLabel = label || t('music_request_button', 'Request');
+        let resolved = null;
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = `jellyseerr-request-button ${alreadyAdded ? 'jellyseerr-button-pending' : 'jellyseerr-button-request'}`;
         btn.disabled = alreadyAdded;
         btn.innerHTML = alreadyAdded
             ? `${icons.pending || icons.requested || ''}<span>${t('music_requested_button', 'Already Requested')}</span>`
-            : `${icons.request || ''}<span>${t('music_request_button', 'Request')}</span>`;
+            : `${icons.request || ''}<span>${requestLabel}</span>`;
 
         btn.addEventListener('click', async (e) => {
             e.stopPropagation();
@@ -91,23 +99,26 @@
             btn.disabled = true;
             btn.innerHTML = `<span>${t('music_requesting', 'Requesting…')}</span><span class="jellyseerr-button-spinner"></span>`;
             try {
-                if (!mbid) {
-                    mbid = await mbidOrResolver();
-                    if (!mbid) {
+                if (!resolved) {
+                    resolved = await resolve();
+                    if (!resolved) {
                         btn.disabled = false;
-                        btn.innerHTML = `${icons.request || ''}<span>${t('music_request_button', 'Request')}</span>`;
+                        btn.innerHTML = `${icons.request || ''}<span>${requestLabel}</span>`;
                         return;
                     }
                 }
-                await JE.jellyseerrAPI.requestArtist(mbid);
+                await JE.jellyseerrAPI.requestArtist(resolved.mbid, resolved.albumId);
                 btn.classList.remove('jellyseerr-button-request');
                 btn.classList.add('jellyseerr-button-pending');
                 btn.innerHTML = `${icons.pending || icons.requested || ''}<span>${t('music_requested_button', 'Already Requested')}</span>`;
-                JE.toast(t('music_request_success', 'Artist requested!'), 3000);
+                JE.toast(t(
+                    resolved.albumId ? 'music_request_album_success' : 'music_request_success',
+                    resolved.albumId ? 'Album requested!' : 'Artist requested!'
+                ), 3000);
             } catch (error) {
                 console.error('🪼 Jellyfin Enhanced: Music: request failed:', error);
                 btn.disabled = false;
-                btn.innerHTML = `${icons.request || ''}<span>${t('music_request_button', 'Request')}</span>`;
+                btn.innerHTML = `${icons.request || ''}<span>${requestLabel}</span>`;
                 JE.toast(t('music_request_error', 'Something went wrong requesting this artist.'), 3000);
             }
         });
@@ -303,7 +314,10 @@
         if (!mount) return;
         mount.innerHTML = '';
         if (artist.canRequest) {
-            mount.appendChild(buildRequestButton(artist.mbid, { alreadyAdded: artist.alreadyAdded }));
+            mount.appendChild(buildRequestButton(
+                () => Promise.resolve({ mbid: artist.mbid }),
+                { alreadyAdded: artist.alreadyAdded }
+            ));
         } else {
             const note = document.createElement('span');
             note.className = 'je-more-info-stat-value';
@@ -459,6 +473,50 @@
         if (mbid) openArtistModal(mbid);
     }
 
+    /**
+     * The album-level counterpart to resolveArtistIfNeeded, for a song
+     * match's album (see music.ts's /search route's pendingResolveAlbum).
+     * Needs a real MusicBrainz artist id to search release-groups against,
+     * so callers resolve the artist first. Remembers the result on
+     * state.artist so a second click/Request on the same card doesn't
+     * resolve twice. Returns null (after a toast) if MusicBrainz genuinely
+     * has no release-group matching that artist's album title.
+     * @param {object} state
+     * @param {string} artistMbid - Already-resolved MusicBrainz artist id.
+     * @returns {Promise<string|null>}
+     */
+    async function resolveAlbumIfNeeded(state, artistMbid) {
+        if (!state.artist.pendingResolveAlbum) return state.artist.albumId;
+        const resolved = await JE.jellyseerrAPI.resolveMusicAlbum(artistMbid, state.artist.resolveAlbumTitle);
+        if (!resolved?.albumId) {
+            JE.toast?.(t('music_no_results', 'Could not load this album.'), 3000);
+            return null;
+        }
+        state.artist.albumId = resolved.albumId;
+        state.artist.pendingResolveAlbum = false;
+        return resolved.albumId;
+    }
+
+    /**
+     * Resolves the ids a search-row card's Request button should send,
+     * matching its matchType (see music.ts's MusicSearchCandidate): a plain
+     * artist match requests the whole artist; an album or song match
+     * requests just that one album (resolving the artist first when a song
+     * match's artist isn't already known, then the album against it).
+     * @param {object} state
+     * @returns {Promise<{mbid: string, albumId?: string}|null>}
+     */
+    async function resolveCardRequest(state) {
+        const mbid = await resolveArtistIfNeeded(state);
+        if (!mbid) return null;
+        if (state.artist.matchType !== 'album' && state.artist.matchType !== 'song') {
+            return { mbid };
+        }
+        const albumId = await resolveAlbumIfNeeded(state, mbid);
+        if (!albumId) return null;
+        return { mbid, albumId };
+    }
+
     function createCardOverview(state) {
         const overview = document.createElement('div');
         overview.className = 'jellyseerr-overview';
@@ -466,8 +524,13 @@
         overview.innerHTML = `<div class="content">${JE.escapeHtml([state.artist.type, state.artist.country].filter(Boolean).join(' · ') || t('music_card_overview', 'Discovered via MusicBrainz'))}</div>`;
         state.overview = overview;
         state.cardScalable.appendChild(overview);
+        // An album or song match only ever requests the whole album in
+        // Lidarr (there's no such thing as requesting a single track), so
+        // the button says so rather than implying a single-song download.
+        const isAlbumRequest = state.artist.matchType === 'album' || state.artist.matchType === 'song';
         state.button = buildRequestButton(
-            state.artist.pendingResolve ? () => resolveArtistIfNeeded(state) : state.artist.mbid
+            () => resolveCardRequest(state),
+            { label: isAlbumRequest ? t('music_request_album_button', 'Request Album') : undefined }
         );
         overview.appendChild(state.button);
     }
