@@ -46,7 +46,12 @@ jobs:
 
       - name: Compute build version
         id: ver
-        run: echo "version=12.16.0.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+        # Offset by 100: this repo's own run_number restarts from 1, but
+        # jellyfin-test may already have an older-repo build installed
+        # (e.g. 12.16.0.7) whose version number Jellyfin won't let us
+        # "downgrade" from. The offset keeps every build from this repo
+        # numerically ahead of anything that came from the old repo.
+        run: echo "version=12.16.0.$(( 100 + ${{ github.run_number }} ))" >> "$GITHUB_OUTPUT"
 
       - name: Build plugin (Jellyfin 12 / net10.0)
         run: |
