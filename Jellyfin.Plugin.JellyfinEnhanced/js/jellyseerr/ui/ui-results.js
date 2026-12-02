@@ -268,23 +268,6 @@
         }
 
         /**
-         * The music row (music.js) places itself once, right after this
-         * section, at the moment IT renders. It has no observer of its own,
-         * so if this section later gets moved -- most often because the
-         * native no-results message only shows up after music already
-         * rendered, which repositions this section relative to it -- the
-         * music row is left behind and the no-results message ends up
-         * sandwiched between the two. Re-glue it after every reposition so
-         * the pair always stays contiguous, whichever one rendered first.
-         */
-        function keepMusicSectionAttached() {
-            const musicSection = searchPage.querySelector('.je-music-search-section');
-            if (musicSection && sectionToInject.nextElementSibling !== musicSection) {
-                sectionToInject.after(musicSection);
-            }
-        }
-
-        /**
          * Places the section after Movies/Shows if found, otherwise appends
          * to the results container or search page.
          * @returns {boolean} True if positioned after a primary section or
@@ -322,7 +305,6 @@
                 if (sectionToInject.previousElementSibling !== message) {
                     message.parentElement.insertBefore(sectionToInject, message.nextSibling);
                 }
-                keepMusicSectionAttached();
                 return true;
             }
 
@@ -336,7 +318,6 @@
                 if (!isPrimarySection(sectionToInject.previousElementSibling)) {
                     lastPrimary.after(sectionToInject);
                 }
-                keepMusicSectionAttached();
                 return true;
             }
 
@@ -348,7 +329,6 @@
             } else if (searchPage.lastElementChild !== sectionToInject) {
                 searchPage.appendChild(sectionToInject);
             }
-            keepMusicSectionAttached();
             return false;
         }
 
