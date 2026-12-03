@@ -33,6 +33,7 @@
     "enhanced/helpers.js",
     "enhanced/header-actions.js",
     "enhanced/native-tabs.js",
+    "enhanced/search-enter.js",
     "tags/tag-cache-store.js",
     "tags/tag-pipeline.js",
     "// Layout stylesheet: attaches to JE.core.tagLayout, before the renderers.",
