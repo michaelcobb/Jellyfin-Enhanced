@@ -255,13 +255,24 @@
         // "Request All Albums" -- the same whole-artist request the old
         // single button made (mbid only, no albumId), just surfaced as
         // this dropdown's top entry instead of a separate control.
+        //
+        // artist.alreadyAdded only means the artist row exists in Lidarr --
+        // true even when it was added for a single album/song request
+        // (monitor: 'none', see music.ts's /request route), so using it
+        // here disabled "Request All Albums" (and mislabeled it "Already
+        // Requested") the moment ANY one album had been requested, with 15
+        // others still sitting unmonitored. What this item actually needs
+        // to know is whether every album this dropdown lists is already
+        // monitored -- derived from the same per-album alreadyAdded flags
+        // the list below already renders against.
+        const allAlbumsAlready = albums.every((a) => a.alreadyAdded);
         const allItem = document.createElement('button');
         allItem.type = 'button';
         allItem.className = 'je-music-dropdown-item je-music-dropdown-item-all';
-        allItem.disabled = artist.alreadyAdded;
+        allItem.disabled = allAlbumsAlready;
         const allStatus = document.createElement('span');
         allStatus.className = 'je-music-dropdown-item-status';
-        allStatus.textContent = artist.alreadyAdded
+        allStatus.textContent = allAlbumsAlready
             ? t('music_requested_button', 'Already Requested')
             : t('music_request_all_albums', 'Request All Albums');
         allItem.appendChild(allStatus);
