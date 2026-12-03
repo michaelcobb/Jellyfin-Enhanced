@@ -224,15 +224,28 @@
         menu.className = 'je-music-request-dropdown-menu';
         menu.hidden = true;
 
+        // The mount this control lands in (.je-more-info-actions, shared
+        // with the movie/TV action button group) has overflow: hidden and
+        // rounded corners, so the movie/TV buttons never poke out past
+        // their pill shape -- but that same clipping silently hides our
+        // absolutely-positioned menu below it, even though it's still
+        // "open" (hidden = false). Looked up lazily (not cached) since this
+        // control isn't attached under the mount yet at build time.
+        function setMountOverflow(value) {
+            const mount = wrap.closest('.je-more-info-actions');
+            if (mount) mount.style.overflow = value;
+        }
         function closeMenu() {
             menu.hidden = true;
             wrap.removeAttribute('data-open');
             toggle.setAttribute('aria-expanded', 'false');
+            setMountOverflow('');
         }
         function openMenu() {
             menu.hidden = false;
             wrap.setAttribute('data-open', 'true');
             toggle.setAttribute('aria-expanded', 'true');
+            setMountOverflow('visible');
         }
         toggle.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -328,6 +341,12 @@
         wrap._jeDropdownCleanup = () => {
             document.removeEventListener('click', onDocClick);
             document.removeEventListener('keydown', onDocKeydown);
+            // In case this is torn down (modal close/refresh) while the
+            // menu was open -- mount.innerHTML = '' below clears the
+            // dropdown markup but not this inline style on the mount
+            // itself, which would otherwise leak into whatever renders
+            // there next.
+            setMountOverflow('');
         };
 
         wrap.appendChild(toggle);
