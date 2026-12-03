@@ -56,6 +56,36 @@
                Same .jellyseerr-media-badge chip ui-badges.js puts on movie/show
                posters (addMediaTypeBadge) -- only the colour is music-specific. */
             .jellyseerr-media-badge-music { background-color: #7c3aed; }
+
+            /* Artist modal's "Request" control -- a dropdown instead of a
+               single button once the artist has a discography to pick
+               from (buildArtistRequestDropdown), so one control can both
+               request everything and request a single album. Falls back to
+               the plain buildRequestButton (no dropdown chrome at all) when
+               there's nothing to pick from. */
+            .je-music-request-dropdown { position: relative; display: inline-block; }
+            .je-music-request-dropdown-toggle { display: inline-flex; align-items: center; gap: 0.4em; }
+            .je-music-dropdown-caret { width: 14px; height: 14px; flex-shrink: 0; transition: transform 0.15s ease; }
+            .je-music-request-dropdown[data-open="true"] .je-music-dropdown-caret { transform: rotate(180deg); }
+            .je-music-request-dropdown-menu {
+                position: absolute; top: calc(100% + 0.4em); left: 0; z-index: 10000;
+                min-width: 18em; max-width: 24em; max-height: 18em; overflow-y: auto;
+                background: #1a1a1a; border: 1px solid rgba(255,255,255,0.12);
+                border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+                padding: 0.3em 0;
+            }
+            .je-music-dropdown-item {
+                display: flex; align-items: center; gap: 0.6em; width: 100%;
+                padding: 0.5em 0.9em; background: none; border: none; color: #fff;
+                text-align: left; font-size: 0.9em; cursor: pointer;
+            }
+            .je-music-dropdown-item:hover:not(:disabled) { background: rgba(255,255,255,0.08); }
+            .je-music-dropdown-item:disabled { cursor: default; opacity: 0.55; }
+            .je-music-dropdown-item-all { font-weight: 600; }
+            .je-music-dropdown-item-title { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+            .je-music-dropdown-item-year { flex: 0 0 auto; opacity: 0.6; font-size: 0.85em; }
+            .je-music-dropdown-item-status { flex: 0 0 auto; opacity: 0.75; font-size: 0.8em; white-space: nowrap; }
+            .je-music-dropdown-divider { height: 1px; margin: 0.3em 0.6em; background: rgba(255,255,255,0.12); }
         `;
         document.head.appendChild(style);
     }
@@ -124,6 +154,185 @@
         });
 
         return btn;
+    }
+
+    /**
+     * Runs one dropdown item's request, flipping its status text through
+     * requesting/requested/failed states in place -- the dropdown-item
+     * analogue of buildRequestButton's own inline state handling above,
+     * pulled out separately because a dropdown item's markup (a fixed
+     * title + a separate status span) doesn't match a standalone button's
+     * (icon + single label swapped wholesale).
+     * @param {HTMLButtonElement} itemEl
+     * @param {HTMLElement} statusEl
+     * @param {{mbid: string, albumId?: string}} ids
+     * @param {string} idleLabel - Status text to fall back to on failure.
+     * @param {string} successToast
+     * @returns {Promise<boolean>} Whether the request succeeded.
+     */
+    async function runDropdownRequest(itemEl, statusEl, ids, idleLabel, successToast) {
+        itemEl.disabled = true;
+        if (statusEl) statusEl.textContent = t('music_requesting', 'Requesting…');
+        try {
+            await JE.jellyseerrAPI.requestArtist(ids.mbid, ids.albumId);
+            if (statusEl) statusEl.textContent = t('music_requested_button', 'Already Requested');
+            JE.toast(successToast, 3000);
+            return true;
+        } catch (error) {
+            console.error('🪼 Jellyfin Enhanced: Music: request failed:', error);
+            itemEl.disabled = false;
+            if (statusEl) statusEl.textContent = idleLabel;
+            JE.toast(t('music_request_error', 'Something went wrong requesting this artist.'), 3000);
+            return false;
+        }
+    }
+
+    /**
+     * The artist modal's "Request" control. A plain whole-artist
+     * buildRequestButton when there's no discography to pick from (nothing
+     * a dropdown would add); otherwise a dropdown whose top entry is that
+     * same whole-artist request ("Request All Albums") and whose remaining
+     * entries request one album each (the same per-album request
+     * buildSearchRowCard's album/song cards already use, just reached from
+     * the artist page's full discography instead of a search match).
+     * @param {Object} artist - As returned by fetchMusicArtist (includes
+     *   releaseGroups, each with id/title/firstReleaseDate/alreadyAdded).
+     * @returns {HTMLElement}
+     */
+    function buildArtistRequestDropdown(artist) {
+        const albums = artist.releaseGroups || [];
+        if (!albums.length) {
+            return buildRequestButton(
+                () => Promise.resolve({ mbid: artist.mbid }),
+                { alreadyAdded: artist.alreadyAdded }
+            );
+        }
+
+        const icons = JE.jellyseerrUI?.icons || {};
+        const wrap = document.createElement('div');
+        wrap.className = 'je-music-request-dropdown';
+
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'jellyseerr-request-button jellyseerr-button-request je-music-request-dropdown-toggle';
+        toggle.setAttribute('aria-haspopup', 'true');
+        toggle.setAttribute('aria-expanded', 'false');
+        toggle.innerHTML = `${icons.request || ''}<span>${t('music_request_button', 'Request')}</span>` +
+            `<svg class="je-music-dropdown-caret" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>`;
+
+        const menu = document.createElement('div');
+        menu.className = 'je-music-request-dropdown-menu';
+        menu.hidden = true;
+
+        function closeMenu() {
+            menu.hidden = true;
+            wrap.removeAttribute('data-open');
+            toggle.setAttribute('aria-expanded', 'false');
+        }
+        function openMenu() {
+            menu.hidden = false;
+            wrap.setAttribute('data-open', 'true');
+            toggle.setAttribute('aria-expanded', 'true');
+        }
+        toggle.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (menu.hidden) openMenu(); else closeMenu();
+        });
+
+        // "Request All Albums" -- the same whole-artist request the old
+        // single button made (mbid only, no albumId), just surfaced as
+        // this dropdown's top entry instead of a separate control.
+        const allItem = document.createElement('button');
+        allItem.type = 'button';
+        allItem.className = 'je-music-dropdown-item je-music-dropdown-item-all';
+        allItem.disabled = artist.alreadyAdded;
+        const allStatus = document.createElement('span');
+        allStatus.className = 'je-music-dropdown-item-status';
+        allStatus.textContent = artist.alreadyAdded
+            ? t('music_requested_button', 'Already Requested')
+            : t('music_request_all_albums', 'Request All Albums');
+        allItem.appendChild(allStatus);
+        allItem.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            if (allItem.disabled) return;
+            closeMenu();
+            const ok = await runDropdownRequest(
+                allItem, allStatus, { mbid: artist.mbid },
+                t('music_request_all_albums', 'Request All Albums'),
+                t('music_request_success', 'Artist requested!')
+            );
+            if (ok) {
+                allItem.disabled = true;
+                toggle.classList.remove('jellyseerr-button-request');
+                toggle.classList.add('jellyseerr-button-pending');
+                toggle.innerHTML = `${icons.pending || icons.requested || ''}<span>${t('music_requested_button', 'Already Requested')}</span>` +
+                    `<svg class="je-music-dropdown-caret" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>`;
+            }
+        });
+        menu.appendChild(allItem);
+
+        const divider = document.createElement('div');
+        divider.className = 'je-music-dropdown-divider';
+        menu.appendChild(divider);
+
+        albums.forEach((album) => {
+            const item = document.createElement('button');
+            item.type = 'button';
+            item.className = 'je-music-dropdown-item';
+            item.disabled = album.alreadyAdded;
+
+            const title = document.createElement('span');
+            title.className = 'je-music-dropdown-item-title';
+            title.title = album.title;
+            title.textContent = album.title;
+            item.appendChild(title);
+
+            const year = album.firstReleaseDate ? album.firstReleaseDate.slice(0, 4) : '';
+            if (year) {
+                const yearEl = document.createElement('span');
+                yearEl.className = 'je-music-dropdown-item-year';
+                yearEl.textContent = year;
+                item.appendChild(yearEl);
+            }
+
+            const status = document.createElement('span');
+            status.className = 'je-music-dropdown-item-status';
+            status.textContent = album.alreadyAdded
+                ? t('music_requested_button', 'Already Requested')
+                : t('music_request_album_button', 'Request Album');
+            item.appendChild(status);
+
+            item.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                if (item.disabled) return;
+                await runDropdownRequest(
+                    item, status, { mbid: artist.mbid, albumId: album.id },
+                    t('music_request_album_button', 'Request Album'),
+                    t('music_request_album_success', 'Album requested!')
+                );
+            });
+            menu.appendChild(item);
+        });
+
+        // Document-level listeners (click-outside-to-close, Escape) need
+        // explicit cleanup -- unlike a listener on the dropdown itself,
+        // these outlive the dropdown's own removal from the DOM. Stashed on
+        // the element so renderArtistModalActions can tear down the
+        // previous dropdown's listeners before building a new one (the
+        // modal's refresh button re-renders this in place), rather than
+        // accumulating a new pair of document listeners on every refresh.
+        const onDocClick = (e) => { if (!wrap.contains(e.target)) closeMenu(); };
+        const onDocKeydown = (e) => { if (e.key === 'Escape') closeMenu(); };
+        document.addEventListener('click', onDocClick);
+        document.addEventListener('keydown', onDocKeydown);
+        wrap._jeDropdownCleanup = () => {
+            document.removeEventListener('click', onDocClick);
+            document.removeEventListener('keydown', onDocKeydown);
+        };
+
+        wrap.appendChild(toggle);
+        wrap.appendChild(menu);
+        return wrap;
     }
 
     /**
@@ -312,12 +521,19 @@
     function renderArtistModalActions(modal, artist) {
         const mount = modal.querySelector('[data-mount="je-music-actions"]');
         if (!mount) return;
+        // The previous render's dropdown (if any) leaves document-level
+        // click/Escape listeners behind -- tear those down before
+        // replacing it (the modal's own refresh button calls this again
+        // in place), not just on modal close.
+        if (mount._jeDropdownCleanup) {
+            mount._jeDropdownCleanup();
+            mount._jeDropdownCleanup = null;
+        }
         mount.innerHTML = '';
         if (artist.canRequest) {
-            mount.appendChild(buildRequestButton(
-                () => Promise.resolve({ mbid: artist.mbid }),
-                { alreadyAdded: artist.alreadyAdded }
-            ));
+            const control = buildArtistRequestDropdown(artist);
+            if (control._jeDropdownCleanup) mount._jeDropdownCleanup = control._jeDropdownCleanup;
+            mount.appendChild(control);
         } else {
             const note = document.createElement('span');
             note.className = 'je-more-info-stat-value';
@@ -334,6 +550,8 @@
         artistModal = null;
         closing.classList.remove('active');
         if (closing._jeCleanup) closing._jeCleanup();
+        const mount = closing.querySelector('[data-mount="je-music-actions"]');
+        if (mount?._jeDropdownCleanup) mount._jeDropdownCleanup();
         setTimeout(() => closing.remove(), 300);
     }
 
